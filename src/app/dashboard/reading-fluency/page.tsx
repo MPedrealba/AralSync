@@ -49,6 +49,7 @@ import {
   type CompQuestion,
 } from "@/lib/reading";
 import { convertAudioBlobToNormalizedWav } from "@/lib/audioWav";
+import { computeComprehensionDomainSubskills } from "@/lib/studentGrowthAnalytics";
 
 const tabs = ["New Session", "Result History"] as const;
 type Tab = (typeof tabs)[number];
@@ -2216,6 +2217,11 @@ function NewSessionTab({
     const learnerObj = learners.find((l) => l.studentId === studentId);
     const studentName = learnerObj?.name || "Learner";
 
+    const compDomainSubskills =
+      compAnsweredCount > 0
+        ? computeComprehensionDomainSubskills(compQuestions, compAnswers, "Reading")
+        : [];
+
     const assessmentPayload = {
       studentId,
       type: "READING_FLUENCY",
@@ -2240,7 +2246,13 @@ function NewSessionTab({
         totalQuestions: compTotal,
         correctAnswers: compCorrectCount,
         answers: compAnswers,
+        questions: compQuestions.map((q) => ({
+          id: q.id,
+          question: q.question,
+          category: q.category,
+        })),
       },
+      subskills: compDomainSubskills,
       comprehensionScore: compScorePct,
       comprehensionLevel: compLevel,
       combinedLevel: combinedLevel,

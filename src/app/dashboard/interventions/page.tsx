@@ -1475,7 +1475,13 @@ export default function InterventionsPage() {
         {classworkTab === "matrix" && (
           <div className="space-y-4">
             <ClassRecordMatrix
-              initialSubject={assignedSubject !== "All" ? assignedSubject : "Reading"}
+              initialGrade={searchParams.get("grade") || "7"}
+              initialSection={searchParams.get("section") || ""}
+              initialSubject={
+                assignedSubject !== "All"
+                  ? assignedSubject
+                  : searchParams.get("subject") || "Reading"
+              }
               userRole="teacher"
             />
           </div>

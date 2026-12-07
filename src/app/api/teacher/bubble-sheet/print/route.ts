@@ -3,9 +3,11 @@ import fs from 'fs/promises';
 import path from 'path';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { getSubjectBubbleSheet } from '@/lib/bubbleSheet';
+import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
   try {
+    await requireAuth(req, ['teacher', 'coordinator', 'principal']);
     const { searchParams } = new URL(req.url);
     const subject = searchParams.get('subject') || 'Reading';
     const title = searchParams.get('title') || 'Assessment Examination';
@@ -238,6 +240,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof AuthError) return authErrorResponse(error);
     console.error('Error generating stamped bubble sheet:', error);
     return NextResponse.json(
       { error: 'Failed to generate stamped bubble sheet.' },

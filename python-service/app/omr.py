@@ -317,6 +317,28 @@ def detect_fiducials(img_gray: np.ndarray) -> Optional[np.ndarray]:
     return _detect_fiducials_margin(img_gray, margin_ratio=0.12)
 
 
+def _is_valid_refined_fiducial_quad(corners: Optional[np.ndarray], w: int = 1275, h: int = 1650) -> bool:
+    """
+    Guard post-warp fiducial refinement against edge-clipped 3-point extrapolations
+    when detect_document_contour has already flattened the outer frame cleanly.
+    """
+    if corners is None or len(corners) != 4:
+        return False
+    tl, tr, bl, br = corners
+    span_w = min(float(tr[0] - tl[0]), float(br[0] - bl[0]))
+    span_h = min(float(bl[1] - tl[1]), float(br[1] - tr[1]))
+    if span_w < 0.78 * w or span_h < 0.82 * h:
+        return False
+    if abs(float(tl[0]) - float(bl[0])) > 55.0 or abs(float(tr[0]) - float(br[0])) > 55.0:
+        return False
+    if abs(float(tl[1]) - float(tr[1])) > 55.0 or abs(float(bl[1]) - float(br[1])) > 55.0:
+        return False
+    for pt in corners:
+        if pt[0] < 18 or pt[0] > w - 18 or pt[1] < 18 or pt[1] > h - 18:
+            return False
+    return True
+
+
 # ── Isolated Mobile Camera Frame Detection & Orientation Helpers ────────────────
 
 def detect_printed_frame(img_gray: np.ndarray) -> Optional[np.ndarray]:
@@ -1328,7 +1350,7 @@ def detect_omr_sheet(
 
         # Refine warp if 4 corner fiducials exist on the flattened sheet
         refined_corners = detect_fiducials(warped)
-        if refined_corners is not None:
+        if _is_valid_refined_fiducial_quad(refined_corners):
             warped = warp_to_grid(warped, refined_corners, target_w=1275, target_h=1650)
 
         name_crop_base64 = extract_name_crop(warped)
@@ -1354,9 +1376,9 @@ def detect_omr_sheet(
                 else:
                     warped = gray.copy()
 
-        # Step 1.5: If fiducial marks exist on the warped sheet, refine warp for sub-pixel accuracy
+        # Step 1.5: If genuine fiducial marks exist cleanly inside margins on the warped sheet, refine warp
         refined_corners = detect_fiducials(warped)
-        if refined_corners is not None:
+        if _is_valid_refined_fiducial_quad(refined_corners):
             warped = warp_to_grid(warped, refined_corners, target_w=1275, target_h=1650)
 
         # Step 2.5: Extract Name & Section Header Crop

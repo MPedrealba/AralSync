@@ -3,6 +3,7 @@ import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { ok, fail } from '@/lib/api';
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || 'http://localhost:8000';
+export const maxDuration = 60;
 
 /**
  * POST /api/teacher/answer-keys/scan

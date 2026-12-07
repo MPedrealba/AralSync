@@ -23,6 +23,7 @@ import {
   mimeTypeFromExt,
   formatOmrRouteError,
 } from '@/lib/omrServerHelpers';
+import { computeAnswerKeyDiagnostics } from '@/lib/studentGrowthAnalytics';
 
 export const maxDuration = 60;
 
@@ -304,6 +305,12 @@ export async function POST(req: NextRequest) {
     const gradingStatus = writtenItems.length > 0 ? 'partial' : 'complete';
     const status = gradingStatus === 'complete' ? 'approved' : 'pending';
     const mastery = masteryLevel(percentage);
+    const diag = keyDoc
+      ? computeAnswerKeyDiagnostics(keyDoc, answersToGrade, {
+          fallbackSubject: subject,
+          fallbackCompetency: competency,
+        })
+      : { subskills: [] };
 
     /* ── Save or update assessment (prevents E11000 on duplicate student + answerKeyRef) ── */
     const assessment = await upsertOmrAssessment({
@@ -328,6 +335,15 @@ export async function POST(req: NextRequest) {
       omrSheetUrl,
       omrOriginalFilename: originalFilename,
       detectedAnswers: answersToGrade,
+      studentAnswers: answersToGrade,
+      subskills: diag.subskills.map((s) => ({
+        name: s.name,
+        category: s.category,
+        status: s.status,
+        score: s.score,
+        correct: s.correct,
+        total: s.total,
+      })),
       notes: notes || undefined,
       date: new Date(),
     });
@@ -520,6 +536,7 @@ export async function PUT(req: NextRequest) {
     let writtenMax = 0;
     let writtenScoreAwarded = 0;
     const writtenItems = assessment.writtenItems || keyDoc?.writtenItems || [];
+    const writtenItemResults: Array<{ index: number; prompt: string; score: number; max: number }> = [];
 
     for (let i = 0; i < totalItems; i++) {
       const mode = keyModes[i] || 'mc';
@@ -527,11 +544,18 @@ export async function PUT(req: NextRequest) {
         const wi = writtenItems.find((w: any) => w.index === i);
         const max = wi?.max ?? 1;
         writtenMax += max;
+        let val = 0;
         if (writtenScores && typeof writtenScores === 'object') {
           const raw = Array.isArray(writtenScores) ? writtenScores[i] : (writtenScores as any)[i];
-          const val = Math.max(0, Math.min(max, Number(raw) || 0));
+          val = Math.max(0, Math.min(max, Number(raw) || 0));
           writtenScoreAwarded += val;
         }
+        writtenItemResults.push({
+          index: i,
+          prompt: wi?.prompt || `Item ${i + 1}`,
+          score: val,
+          max,
+        });
       } else {
         mcTotal++;
         if (answersToGrade[i] && answersToGrade[i] === keyAnswers[i]) {
@@ -544,16 +568,37 @@ export async function PUT(req: NextRequest) {
     const maxPossiblePoints = mcTotal + writtenMax || totalItems;
     const percentage = maxPossiblePoints > 0 ? Math.round((totalScoredPoints / maxPossiblePoints) * 100) : 0;
     const finalMastery = masteryLevel(percentage);
+    const putDiag = keyDoc
+      ? computeAnswerKeyDiagnostics(keyDoc, answersToGrade, {
+          fallbackSubject: subject || assessment.subject,
+          fallbackCompetency: competency || assessment.competency,
+          writtenItemResults,
+        })
+      : { subskills: [] };
 
     assessment.score = percentage;
     assessment.scoredItems = mcCorrect;
     assessment.mcTotal = mcTotal;
     assessment.writtenScore = writtenScoreAwarded;
     assessment.writtenMax = writtenMax;
+    if (writtenItemResults.length > 0) {
+      assessment.writtenItemResults = writtenItemResults;
+    }
     assessment.gradingStatus = 'complete';
     assessment.status = 'approved';
     assessment.masteryLevel = finalMastery;
     assessment.detectedAnswers = answersToGrade;
+    assessment.studentAnswers = answersToGrade;
+    if (putDiag.subskills.length > 0) {
+      assessment.subskills = putDiag.subskills.map((s) => ({
+        name: s.name,
+        category: s.category,
+        status: s.status,
+        score: s.score,
+        correct: s.correct,
+        total: s.total,
+      }));
+    }
     if (notes !== undefined) assessment.notes = notes;
     if (competency) assessment.competency = competency;
     if (title) assessment.title = title;

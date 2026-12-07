@@ -153,7 +153,13 @@ export async function POST(req: NextRequest) {
       scoredItems,
       totalItems,
       detectedAnswers,
+      studentAnswers,
       subskills,
+      comprehension,
+      comprehensionScore,
+      comprehensionLevel,
+      combinedLevel,
+      deliveryMode,
     } = body || {};
 
     if (!studentId) {
@@ -206,7 +212,13 @@ export async function POST(req: NextRequest) {
       scoredItems: typeof scoredItems === "number" ? scoredItems : Array.isArray(scoredItems) ? scoredItems.length : undefined,
       totalItems: typeof totalItems === "number" ? totalItems : undefined,
       detectedAnswers: Array.isArray(detectedAnswers) ? detectedAnswers : undefined,
+      studentAnswers: Array.isArray(studentAnswers) ? studentAnswers : undefined,
       subskills: Array.isArray(subskills) ? subskills : [],
+      comprehension: comprehension || undefined,
+      comprehensionScore: typeof comprehensionScore === "number" ? comprehensionScore : undefined,
+      comprehensionLevel: comprehensionLevel || undefined,
+      combinedLevel: combinedLevel || undefined,
+      deliveryMode: deliveryMode === "online" ? "online" : "paper",
     });
 
     if (["READING_FLUENCY", "COMPREHENSION"].includes(type) && status === "approved") {

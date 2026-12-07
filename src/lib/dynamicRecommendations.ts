@@ -456,6 +456,7 @@ export async function getRecommendationsForLearner(options: {
   score?: number;
   gradeLevel?: number;
   limit?: number;
+  weakTopics?: string[];
 }) {
   await connectDB();
 
@@ -465,7 +466,7 @@ export async function getRecommendationsForLearner(options: {
     await syncDynamicRecommendations();
   }
 
-  const { studentId, subject = 'Reading', score, limit = 3 } = options;
+  const { studentId, subject = 'Reading', score, limit = 3, weakTopics = [] } = options;
 
   let learner: any = null;
   if (studentId) {
@@ -475,15 +476,42 @@ export async function getRecommendationsForLearner(options: {
   const grade = options.gradeLevel || learner?.gradeLevel || 7;
   const { tier, progLevel } = resolveLearnerProficiency(learner, subject, score);
 
+  let recs: any[] = [];
+
+  // 0. If specific weak topics were identified, prioritize matching recommendations
+  const cleanTopics = weakTopics
+    .map((t) => String(t || '').trim())
+    .filter((t) => t.length >= 3);
+  if (cleanTopics.length > 0) {
+    const topicRegexes = cleanTopics.map(
+      (t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    );
+    recs = await (Recommendation as any)
+      .find({
+        subject,
+        $or: [
+          { title: { $in: topicRegexes } },
+          { description: { $in: topicRegexes } },
+          { sessionInfo: { $in: topicRegexes } },
+        ],
+      })
+      .limit(limit)
+      .lean();
+  }
+
   // 1. Try exact match: subject + targetGrades includes grade + proficiencyTier
-  let recs = await (Recommendation as any)
-    .find({
-      subject,
-      targetGrades: grade,
-      proficiencyTier: tier,
-    })
-    .limit(limit)
-    .lean();
+  if (recs.length < limit) {
+    const tierMatches = await (Recommendation as any)
+      .find({
+        subject,
+        targetGrades: grade,
+        proficiencyTier: tier,
+        _id: { $nin: recs.map((r: any) => r._id) },
+      })
+      .limit(limit - recs.length)
+      .lean();
+    recs = recs.concat(tierMatches);
+  }
 
   // 2. If not enough, loosen to matching subject + programLevel
   if (recs.length < limit) {

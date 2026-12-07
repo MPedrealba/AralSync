@@ -5,6 +5,7 @@ import Link from "next/link";
 import Header from "@/components/Header";
 import { parseJsonResponse } from "@/lib/safeFetch";
 import { getSubjectBubbleSheet, getStampedBubbleSheetUrl } from "@/lib/bubbleSheet";
+import { computeComprehensionDomainSubskills } from "@/lib/studentGrowthAnalytics";
 import {
   Search,
   CheckCircle2,
@@ -3244,6 +3245,17 @@ function OnScreenWorkstation({
     if (!learner) return;
     setSaving(true);
     try {
+      const computedSubskills = computeComprehensionDomainSubskills(questions, answers, "Reading");
+      const letters = ["A", "B", "C", "D"];
+      const studentAnswerLetters = questions.map((_, idx) => {
+        const chosenIdx = answers[idx];
+        return typeof chosenIdx === "number" && letters[chosenIdx] ? letters[chosenIdx] : "";
+      });
+      const booleanAnswers: Record<number, boolean> = {};
+      questions.forEach((q, idx) => {
+        booleanAnswers[idx + 1] = answers[idx] === q.correctIndex;
+      });
+
       const payload = {
         studentId: learner.studentId,
         type: "COMPREHENSION",
@@ -3256,13 +3268,21 @@ function OnScreenWorkstation({
         durationSec: readingTimer,
         masteryLevel: philIriLevel,
         subject: "Reading",
-        deliveryMode: "on-screen",
-        subskills: [
-          { name: "Literal", status: philIriLevel, score: percentage },
-          { name: "Inferential", status: philIriLevel, score: percentage },
-          { name: "Vocabulary", status: philIriLevel, score: percentage },
-          { name: "Critical", status: philIriLevel, score: percentage },
-        ],
+        deliveryMode: "paper",
+        studentAnswers: studentAnswerLetters,
+        comprehension: {
+          score: percentage,
+          masteryLevel: philIriLevel,
+          totalQuestions,
+          correctAnswers: scoredItems,
+          answers: booleanAnswers,
+          questions: questions.map((q) => ({
+            id: q.id,
+            question: q.question,
+            category: q.category,
+          })),
+        },
+        subskills: computedSubskills,
       };
 
       const res = await fetch("/api/teacher/assessments", {

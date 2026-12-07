@@ -5,6 +5,7 @@ import connectDB from '../../../../../../database/db';
 import Assessment from '../../../../../../models/Assessment';
 import { logAudit } from '@/lib/audit';
 import { syncLearnerPhilIriMetrics } from '@/lib/philIriSync';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 /**
  * PATCH /api/teacher/assessments/[id]
@@ -22,6 +23,9 @@ export async function PATCH(
     const teacher = await requireAuth(req, ['teacher']);
 
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return fail('Invalid assessment ID', 400);
+    }
     const body = await req.json();
     const {
       status,
@@ -39,6 +43,7 @@ export async function PATCH(
       comprehensionScore,
       comprehensionLevel,
       assessmentCategory,
+      subskills,
     } = body || {};
 
     const updateFields: Record<string, any> = {};
@@ -73,6 +78,7 @@ export async function PATCH(
     }
     if (typeof comprehensionScore === 'number') updateFields.comprehensionScore = comprehensionScore;
     if (comprehensionLevel) updateFields.comprehensionLevel = comprehensionLevel;
+    if (Array.isArray(subskills)) updateFields.subskills = subskills;
     if (typeof assessmentCategory === 'string' && assessmentCategory.trim()) {
       const cat = assessmentCategory.trim();
       if (!['pre-test', 'post-test', 'quiz', 'exam', 'gst'].includes(cat)) {

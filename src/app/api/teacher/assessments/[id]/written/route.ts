@@ -5,6 +5,7 @@ import connectDB from '../../../../../../../database/db';
 import Assessment from '../../../../../../../models/Assessment';
 import { logAudit } from '@/lib/audit';
 import { syncLearnerPhilIriMetrics } from '@/lib/philIriSync';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 /** OMR mastery bands (mirror of the scanner). */
 const masteryFromPercentage = (pct: number): string => {
@@ -32,6 +33,9 @@ export async function PATCH(
   try {
     const teacher = await requireAuth(req, ['teacher']);
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return fail('Invalid assessment ID', 400);
+    }
     const body = await req.json();
     const { scores } = body || {};
 
@@ -55,11 +59,23 @@ export async function PATCH(
     // Clamp every score to [0, item.max]
     let writtenScore = 0;
     let calculatedWrittenMax = 0;
-    scores.forEach((raw: any, i: number) => {
-      const max = writtenItems[i]?.max ?? 1;
+    const itemDetails = Array.isArray(body?.itemDetails) ? body.itemDetails : [];
+    const writtenItemResults = scores.map((raw: any, i: number) => {
+      const meta = writtenItems[i];
+      const max = meta?.max ?? 1;
       calculatedWrittenMax += max;
       const val = Math.max(0, Math.min(max, Number(raw) || 0));
       writtenScore += val;
+      const detail = itemDetails[i] || {};
+      return {
+        index: meta?.index ?? i,
+        prompt: meta?.prompt || `Item ${(meta?.index ?? i) + 1}`,
+        score: val,
+        max,
+        matchType: detail.matchType || undefined,
+        conceptBadge: detail.conceptBadge || undefined,
+        teacherRemediationNote: detail.teacherRemediationNote || undefined,
+      };
     });
 
     const writtenMax = assessment.writtenMax || calculatedWrittenMax;
@@ -74,6 +90,7 @@ export async function PATCH(
       id,
       {
         writtenScore,
+        writtenItemResults,
         gradingStatus: 'complete',
         status: 'approved',
         score: pct,

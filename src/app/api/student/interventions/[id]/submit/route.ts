@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
-import fs from 'fs/promises';
 import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { ok, fail } from '@/lib/api';
 import connectDB from '../../../../../../../database/db';
 import Intervention from '../../../../../../../models/Intervention';
 import { logAudit } from '@/lib/audit';
+import {
+  isValidObjectId,
+  saveUploadedFileWithFallback,
+  UploadStorageError,
+} from '@/lib/safeFileUpload';
 
 /**
  * POST /api/student/interventions/[id]/submit
@@ -19,6 +23,10 @@ export async function POST(
   try {
     const { id: userId, name: studentName } = await requireAuth(req, ['student']);
     const { id } = await params;
+
+    if (!isValidObjectId(id)) {
+      return fail('Invalid intervention ID', 400);
+    }
 
     await connectDB();
 
@@ -60,15 +68,15 @@ export async function POST(
           return fail('Invalid file type. Only PDF, JPG, PNG, and WebP files are allowed.', 400);
         }
 
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'submissions');
-        await fs.mkdir(uploadDir, { recursive: true });
-
         const filename = `sub-${userId}-${Date.now()}${ext}`;
-        const filePath = path.join(uploadDir, filename);
         const buffer = Buffer.from(await file.arrayBuffer());
-        await fs.writeFile(filePath, buffer);
-
-        submissionFileUrl = `/uploads/submissions/${filename}`;
+        const saved = await saveUploadedFileWithFallback({
+          subDir: 'submissions',
+          filename,
+          buffer,
+          contentType: file.type,
+        });
+        submissionFileUrl = saved.url;
       }
     } else {
       const body = await req.json().catch(() => ({}));
@@ -122,6 +130,7 @@ export async function POST(
     });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);
+    if (error instanceof UploadStorageError) return fail(error.message, error.status);
     console.error('Student Submit Intervention API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }

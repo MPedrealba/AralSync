@@ -2,11 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { ok } from '@/lib/api';
 import connectDB from '../../../../../../database/db';
-import LearnerRecord from '../../../../../../models/LearnerRecord';
 import Assessment from '../../../../../../models/Assessment';
 import Intervention from '../../../../../../models/Intervention';
 import User from '../../../../../../models/User';
-import { Types } from 'mongoose';
 import { logAudit } from '@/lib/audit';
 import { evaluateGstScore } from '@/lib/reading';
 import {
@@ -15,11 +13,17 @@ import {
   getInterventionSubjectFilter,
   type TeacherSubject,
 } from '@/lib/teacherScope';
-
-const READING_SUBJS = new Set(['Reading', 'English', 'Filipino', 'Reading - English', 'Reading - Filipino']);
+import {
+  findLearnerRecordByParam,
+  healLearnerPhilIriIfNeeded,
+  buildEnrichedLearnerResponse,
+  type LearnerRecordDoc,
+  type RawAssessmentDoc,
+  type RawInterventionDoc,
+} from '@/lib/learnerProfileServer';
 
 function isTeacherAssignedToRecord(
-  record: any,
+  record: LearnerRecordDoc,
   actor: { id: string; role?: string },
   teacherSubject: TeacherSubject
 ): boolean {
@@ -73,16 +77,9 @@ export async function GET(
     await connectDB();
 
     const { id } = await params;
+    const requestedSubject = new URL(req.url).searchParams.get('subject');
 
-    let record: any = null;
-
-    if (Types.ObjectId.isValid(id)) {
-      record =
-        (await LearnerRecord.findById(id)) ||
-        (await LearnerRecord.findOne({ studentId: id }));
-    } else {
-      record = await LearnerRecord.findOne({ studentNumber: id });
-    }
+    let record = await findLearnerRecordByParam(id);
 
     if (!record) {
       return NextResponse.json({ error: 'Learner not found' }, { status: 404 });
@@ -94,158 +91,30 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden: You are not assigned to this learner' }, { status: 403 });
     }
 
+    record = await healLearnerPhilIriIfNeeded(record, id);
+
     const studentId = record.studentId;
+    const populateFn = record.populate as (path: string, select?: string) => Promise<LearnerRecordDoc>;
 
     const [user, assessments, interventions] = await Promise.all([
-      (record as any).populate('studentId', 'name username'),
+      populateFn.call(record, 'studentId', 'name username'),
       Assessment.find({ studentId, ...getSubjectFilter(teacherSubject) }).sort({ date: -1 }),
       Intervention.find({ studentId, ...getInterventionSubjectFilter(teacherSubject) }).sort({ assignedDate: -1 }),
     ]);
 
-    const omrAssessments = assessments
-      .filter((a: any) => a.type === 'OMR')
-      .map((a: any) => {
-        const title = (a.title || '').toLowerCase();
-        const category = a.assessmentCategory || (
-          title.includes('pre-test') || title.includes('pretest') || title.includes('baseline')
-            ? 'pre-test'
-            : title.includes('post-test') || title.includes('posttest') || title.includes('endline')
-            ? 'post-test'
-            : title.includes('exam')
-            ? 'exam'
-            : 'quiz'
-        );
-        return {
-          id: a._id.toString(),
-          date: a.date,
-          title: a.title || 'OMR Scan',
-          subject: a.subject || (teacherSubject !== 'All' ? teacherSubject : 'General'),
-          score: a.score,
-          mastery: a.masteryLevel,
-          category,
-          assessmentCategory: category,
-          omrSheetUrl: a.omrSheetUrl || null,
-          detectedAnswers: a.detectedAnswers || [],
-        };
-      });
-
-    // Calculate Pre-Test vs Post-Test Growth & Learning Recovery
-    const preAssessments = omrAssessments.filter((a) => a.category === 'pre-test');
-    const postAssessments = omrAssessments.filter((a) => a.category === 'post-test');
-
-    const prePostGrowth = {
-      hasData: preAssessments.length > 0 || postAssessments.length > 0,
-      baselineScore: preAssessments.length > 0 ? preAssessments[preAssessments.length - 1].score : null,
-      postTestScore: postAssessments.length > 0 ? postAssessments[0].score : null,
-      gainDelta: null as number | null,
-      gainStatus: 'no_data' as 'improved' | 'declined' | 'maintained' | 'no_data' | 'pending_post',
-      preTestDate: preAssessments.length > 0 ? preAssessments[preAssessments.length - 1].date : null,
-      postTestDate: postAssessments.length > 0 ? postAssessments[0].date : null,
-      bySubject: {} as Record<string, { baseline: number | null; postTest: number | null; delta: number | null; status: string }>,
-    };
-
-    if (prePostGrowth.baselineScore != null && prePostGrowth.postTestScore != null) {
-      prePostGrowth.gainDelta = Math.round(prePostGrowth.postTestScore - prePostGrowth.baselineScore);
-      prePostGrowth.gainStatus = prePostGrowth.gainDelta > 0 ? 'improved' : prePostGrowth.gainDelta < 0 ? 'declined' : 'maintained';
-    } else if (prePostGrowth.baselineScore != null && prePostGrowth.postTestScore == null) {
-      prePostGrowth.gainStatus = 'pending_post';
-    }
-
-    const growthSubjects: ('Math' | 'Reading' | 'Science')[] =
-      teacherSubject === 'Reading' || teacherSubject === 'English' || teacherSubject === 'Filipino'
-        ? ['Reading']
-        : teacherSubject === 'Math'
-        ? ['Math']
-        : teacherSubject === 'Science'
-        ? ['Science']
-        : ['Math', 'Reading', 'Science'];
-
-    growthSubjects.forEach((subj) => {
-      const matchesSubj = (aSubj: string) =>
-        subj === 'Reading' ? READING_SUBJS.has(aSubj) : aSubj === subj;
-      const subPre = omrAssessments.filter((a) => matchesSubj(a.subject) && a.category === 'pre-test');
-      const subPost = omrAssessments.filter((a) => matchesSubj(a.subject) && a.category === 'post-test');
-      const bScore = subPre.length > 0 ? subPre[subPre.length - 1].score : null;
-      const pScore = subPost.length > 0 ? subPost[0].score : null;
-      const delta = bScore != null && pScore != null ? Math.round(pScore - bScore) : null;
-      const status = delta != null ? (delta > 0 ? 'improved' : delta < 0 ? 'declined' : 'maintained') : bScore != null ? 'pending_post' : 'not_started';
-      prePostGrowth.bySubject[subj] = {
-        baseline: bScore,
-        postTest: pScore,
-        delta,
-        status,
-      };
+    const data = await buildEnrichedLearnerResponse({
+      record,
+      user,
+      assessments: assessments as unknown as RawAssessmentDoc[],
+      interventions: interventions as unknown as RawInterventionDoc[],
+      teacherSubject,
+      requestedSubject,
     });
 
-    const readingAssessments = assessments
-      .filter((a: any) => a.type === 'READING_FLUENCY')
-      .map((a: any) => ({
-        id: a._id.toString(),
-        date: a.date,
-        accuracy: a.accuracy != null ? `${a.accuracy}%` : '—',
-        fluency: a.wpm ?? a.score,
-        wordsErr: a.accuracy != null ? `${(100 - a.accuracy).toFixed(1)}%` : '—',
-        pauses: a.pauses ?? 0,
-        title: a.title || 'Oral Reading Fluency',
-      }));
-
-    const comprehensionAssessments = assessments
-      .filter((a: any) => a.type === 'COMPREHENSION')
-      .map((a: any) => ({
-        id: a._id.toString(),
-        date: a.date,
-        passage: a.passageTitle || a.title || 'Passage',
-        subject: a.subject,
-        score: a.score,
-        mastery: a.masteryLevel,
-        subskills: a.subskills || [],
-      }));
-
-    const data = {
-      id: record._id.toString(),
+    return ok({
+      ...data,
       teacherSubject,
-      learner: {
-        name: (user as any).studentId?.name || 'Unknown',
-        studentNumber: record.studentNumber || (user as any).studentId?.username || '',
-        gradeLevel: record.gradeLevel,
-        section: record.section,
-        guardian: record.guardian || '',
-        contact: record.contact || '',
-        address: record.address || '',
-      },
-      performanceLevel: record.masteryStatus || '—',
-      riskClassification: record.riskLevel || '—',
-      philIri: {
-        readingLevel: record.readingLevel || 'Not Assessed',
-        oralReadingAccuracy: record.oralReadingAccuracy ?? null,
-        oralReadingWpm: record.oralReadingWpm ?? null,
-        oralReadingWer: record.oralReadingWer ?? null,
-        oralReadingLevel: record.oralReadingLevel || null,
-        comprehensionScore: record.comprehensionScore ?? null,
-        comprehensionLevel: record.comprehensionLevel || null,
-        combinedReadingLevel: record.combinedReadingLevel || null,
-        status: record.philIriStatus || 'unassessed',
-        lastAssessmentDate: record.lastReadingAssessmentDate || null,
-        gstScore: record.gstScore ?? null,
-        gstStatus: record.gstStatus || 'Unassessed',
-        recommendedStartingLevel: record.recommendedStartingLevel ?? null,
-        needsIndividualAssessment: Boolean(record.needsIndividualAssessment),
-      },
-      omrAssessments,
-      prePostGrowth,
-      readingAssessments,
-      comprehensionAssessments,
-      interventions: interventions.map((i: any) => ({
-        id: i._id.toString(),
-        title: i.title,
-        category: i.category,
-        type: i.type,
-        status: i.status,
-        assignedDate: i.assignedDate,
-      })),
-    };
-
-    return ok(data);
+    });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);
     console.error('Teacher Learner Detail API Error:', error);
@@ -270,14 +139,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await req.json();
 
-    let record: any = null;
-    if (Types.ObjectId.isValid(id)) {
-      record =
-        (await LearnerRecord.findById(id)) ||
-        (await LearnerRecord.findOne({ studentId: id }));
-    } else {
-      record = await LearnerRecord.findOne({ studentNumber: id });
-    }
+    const record = await findLearnerRecordByParam(id);
     if (!record) {
       return NextResponse.json({ error: 'Learner not found' }, { status: 404 });
     }
@@ -338,7 +200,7 @@ export async function PATCH(
         record.needsIndividualAssessment = !gstEval.isGradeReady;
       }
     }
-    await record.save();
+    if (record.save) await record.save();
 
     if (record.studentId) {
       const userUpdates: Record<string, string> = {};

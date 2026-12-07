@@ -8,6 +8,7 @@ import {
   buildPhilIriSections,
   buildPhilIriFilipinoSections,
 } from '@/lib/questionnaireSections';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 export async function GET(
   req: NextRequest,
@@ -18,9 +19,9 @@ export async function GET(
     await connectDB();
 
     const { id } = await params;
-    if (!id) {
+    if (!isValidObjectId(id)) {
       return NextResponse.json(
-        { success: false, error: 'Exam ID is required.' },
+        { success: false, error: 'Invalid exam ID.' },
         { status: 400 }
       );
     }

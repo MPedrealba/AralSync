@@ -4,6 +4,7 @@ import Question from "../../../../../../models/Question";
 import LearningMaterial from "../../../../../../models/LearningMaterial";
 import AnswerKey from "../../../../../../models/AnswerKey";
 import { requireAuth, authErrorResponse, AuthError } from "@/lib/auth";
+export const maxDuration = 60;
 import { buildTopicSections, getTopicInstructions, ROMAN_NUMERALS } from "@/lib/questionnaireSections";
 
 const SUBJECTS = ["Math", "Science"];

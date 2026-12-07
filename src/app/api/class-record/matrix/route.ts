@@ -4,6 +4,8 @@ import connectDB from '../../../../../database/db';
 import LearnerRecord from '../../../../../models/LearnerRecord';
 import Intervention from '../../../../../models/Intervention';
 import Assessment from '../../../../../models/Assessment';
+import { getTeacherSubject, getTeacherLearnerFilter, type TeacherSubject } from '@/lib/teacherScope';
+import { buildClassRecordCohorts } from '@/lib/classRecordCohorts';
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,56 +15,27 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const gradeLevel = searchParams.get('gradeLevel');
     const section = searchParams.get('section')?.trim();
-    const subject = searchParams.get('subject') || 'Reading';
+    const requestedSubject = searchParams.get('subject') || 'Reading';
 
-    // Query distinct cohorts for filter synchronization
-    const allCohorts = await LearnerRecord.aggregate([
-      {
-        $match: {
-          section: { $exists: true, $ne: '' },
-        },
-      },
-      {
-        $group: {
-          _id: { grade: '$gradeLevel', section: '$section' },
-        },
-      },
-      {
-        $sort: { '_id.grade': 1, '_id.section': 1 },
-      },
-    ]);
+    let teacherLearnerFilter: Record<string, unknown> = {};
+    let subject = requestedSubject;
+    let teacherSubject: TeacherSubject = 'All';
 
-    const gradeSectionsMap: Record<string, string[]> = {};
-    const gradesSet = new Set<string>();
+    if (actor.role === 'teacher') {
+      teacherSubject = await getTeacherSubject(actor);
+      teacherLearnerFilter = getTeacherLearnerFilter(actor.id, teacherSubject);
 
-    for (const c of allCohorts) {
-      const g = c._id?.grade;
-      const s = (c._id?.section || '').trim();
-      if (g != null && s) {
-        const gKey = String(g);
-        gradesSet.add(gKey);
-        if (!gradeSectionsMap[gKey]) {
-          gradeSectionsMap[gKey] = [];
-        }
-        if (!gradeSectionsMap[gKey].includes(s)) {
-          gradeSectionsMap[gKey].push(s);
-        }
+      if (teacherSubject === 'Reading') {
+        subject = ['Reading', 'English', 'Filipino'].includes(requestedSubject)
+          ? requestedSubject
+          : 'Reading';
+      } else if (teacherSubject !== 'All') {
+        subject = teacherSubject;
       }
     }
 
-    for (const g of Object.keys(gradeSectionsMap)) {
-      gradeSectionsMap[g].sort((a, b) => a.localeCompare(b));
-    }
-
-    const standardGrades = ['7', '8', '9', '10'];
-    standardGrades.forEach((g) => {
-      gradesSet.add(g);
-      if (!gradeSectionsMap[g]) {
-        gradeSectionsMap[g] = [];
-      }
-    });
-
-    const availableGrades = Array.from(gradesSet).sort((a, b) => Number(a) - Number(b));
+    // Query distinct cohorts scoped to assigned learners for teachers
+    const { gradeSectionsMap, availableGrades } = await buildClassRecordCohorts(teacherLearnerFilter);
 
     if (!gradeLevel || !section) {
       return NextResponse.json({
@@ -70,6 +43,7 @@ export async function GET(req: NextRequest) {
         data: {
           gradeSectionsMap,
           availableGrades,
+          teacherSubject,
         },
         gradeSectionsMap,
         availableGrades,
@@ -77,11 +51,13 @@ export async function GET(req: NextRequest) {
     }
 
     const parsedGrade = Number(gradeLevel);
+    const escapedSection = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    // 1. Fetch all learners in this grade & section
+    // 1. Fetch learners in this grade & section (strictly assigned to teacher when role === 'teacher')
     const learners = await LearnerRecord.find({
       gradeLevel: parsedGrade,
-      section: new RegExp(`^${section}$`, 'i'),
+      section: new RegExp(`^${escapedSection}$`, 'i'),
+      ...teacherLearnerFilter,
     })
       .populate({ path: 'studentId', select: 'name username', strictPopulate: false })
       .sort({ 'studentId.name': 1 })

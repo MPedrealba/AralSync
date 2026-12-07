@@ -1,7 +1,25 @@
 "use client";
 
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import PrincipalHeader from "@/components/PrincipalHeader";
 import ClassRecordMatrix from "@/components/ClassRecordMatrix";
+
+function CoordinatorClassRecordContent() {
+  const searchParams = useSearchParams();
+  const initialGrade = searchParams.get("grade") || "7";
+  const initialSection = searchParams.get("section") || "";
+  const initialSubject = searchParams.get("subject") || "Reading";
+
+  return (
+    <ClassRecordMatrix
+      userRole="coordinator"
+      initialGrade={initialGrade}
+      initialSection={initialSection}
+      initialSubject={initialSubject}
+    />
+  );
+}
 
 export default function CoordinatorClassRecordPage() {
   return (
@@ -22,7 +40,15 @@ export default function CoordinatorClassRecordPage() {
         </div>
 
         {/* Matrix Component */}
-        <ClassRecordMatrix userRole="coordinator" initialSubject="Reading" />
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
+              Loading e-Class Record Matrix...
+            </div>
+          }
+        >
+          <CoordinatorClassRecordContent />
+        </Suspense>
       </main>
     </>
   );

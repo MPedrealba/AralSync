@@ -17,10 +17,10 @@ const TYPE_MAP: Record<string, string> = {
 /** POST /api/teacher/recommendations/assign — turn a catalog item into an Intervention. */
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth(req, ['teacher']);
+    const actor = await requireAuth(req, ['teacher', 'coordinator']);
 
     const body = await req.json();
-    const { recommendationId, studentId } = body || {};
+    const { recommendationId, studentId, weakness } = body || {};
 
     if (!recommendationId || !studentId) {
       return fail('recommendationId and studentId are required', 400);
@@ -37,9 +37,12 @@ export async function POST(req: NextRequest) {
       studentId,
       title: rec.title,
       category: rec.subject || 'Learning',
+      subject: rec.subject || 'Reading',
       type: (rec.kind && TYPE_MAP[rec.kind]) || 'Activity',
       status: 'Not Started',
+      weakness: typeof weakness === 'string' && weakness.trim() ? weakness.trim() : undefined,
       assignedDate: new Date(),
+      assignedBy: actor.id,
       recommendationRef: rec._id,
       workbookUrl: rec.workbookUrl || null,
       tutorGuideUrl: rec.tutorGuideUrl || null,

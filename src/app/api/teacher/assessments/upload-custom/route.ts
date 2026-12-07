@@ -5,6 +5,7 @@ import connectDB from '../../../../../../database/db';
 import CustomExam from '../../../../../../models/CustomExam';
 import AnswerKey from '../../../../../../models/AnswerKey';
 import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
+import { saveUploadedFileWithFallback, UploadStorageError } from '@/lib/safeFileUpload';
 
 /**
  * POST /api/teacher/assessments/upload-custom
@@ -80,29 +81,35 @@ export async function POST(req: NextRequest) {
 
     const sanitizedAnswers = answers.map((a) => String(a).toUpperCase());
 
-    // ── Save Exam Questionnaire file to disk ──
+    // ── Save Exam Questionnaire file (with ephemeral/RO fallback) ──
     const examOrigName = examFile.name || 'exam-questionnaire.pdf';
     const examExt = path.extname(examOrigName).toLowerCase() || '.pdf';
-    const examDir = path.join(process.cwd(), 'public', 'uploads', 'exams');
-    await fs.mkdir(examDir, { recursive: true });
     const examFilename = `exam-${teacher.id}-${Date.now()}${examExt}`;
-    examFilePath = path.join(examDir, examFilename);
     const examBuffer = Buffer.from(await examFile.arrayBuffer());
-    await fs.writeFile(examFilePath, examBuffer);
-    const documentUrl = `/uploads/exams/${examFilename}`;
+    const savedExam = await saveUploadedFileWithFallback({
+      subDir: 'exams',
+      filename: examFilename,
+      buffer: examBuffer,
+      contentType: examFile.type,
+    });
+    examFilePath = savedExam.filePath;
+    const documentUrl = savedExam.url;
 
-    // ── Save Optional Answer Key Sheet scan to disk ──
+    // ── Save Optional Answer Key Sheet scan ──
     let answerKeySheetUrl: string | null = null;
     if (answerKeyFile) {
       const keyOrigName = answerKeyFile.name || 'answer-key-sheet.png';
       const keyExt = path.extname(keyOrigName).toLowerCase() || '.png';
-      const keyDir = path.join(process.cwd(), 'public', 'uploads', 'answer-keys');
-      await fs.mkdir(keyDir, { recursive: true });
       const keyFilename = `key-${teacher.id}-${Date.now()}${keyExt}`;
-      keyFilePath = path.join(keyDir, keyFilename);
       const keyBuffer = Buffer.from(await answerKeyFile.arrayBuffer());
-      await fs.writeFile(keyFilePath, keyBuffer);
-      answerKeySheetUrl = `/uploads/answer-keys/${keyFilename}`;
+      const savedKey = await saveUploadedFileWithFallback({
+        subDir: 'answer-keys',
+        filename: keyFilename,
+        buffer: keyBuffer,
+        contentType: answerKeyFile.type,
+      });
+      keyFilePath = savedKey.filePath;
+      answerKeySheetUrl = savedKey.url;
     }
 
     // ── Atomic MongoDB Persistence ──
@@ -217,6 +224,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (error instanceof AuthError) return authErrorResponse(error);
+    if (error instanceof UploadStorageError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
     console.error('Upload Custom Exam API Error:', error);
     return NextResponse.json({ success: false, error: 'Internal Server Error' }, { status: 500 });
   }

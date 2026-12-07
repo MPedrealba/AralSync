@@ -7,6 +7,11 @@ import connectDB from '../../../../../../database/db';
 import LearningMaterial from '../../../../../../models/LearningMaterial';
 import { logAudit } from '@/lib/audit';
 import { syncDynamicRecommendations } from '@/lib/dynamicRecommendations';
+import {
+  isValidObjectId,
+  saveUploadedFileWithFallback,
+  UploadStorageError,
+} from '@/lib/safeFileUpload';
 
 /**
  * PATCH /api/coordinator/learning-materials/[id]
@@ -21,7 +26,7 @@ export async function PATCH(
     const coordinator = await requireAuth(req, ['coordinator', 'principal']);
     const { id } = await params;
 
-    if (!id) return fail('Material ID is required', 400);
+    if (!isValidObjectId(id)) return fail('Invalid material ID', 400);
 
     await connectDB();
     const material = await LearningMaterial.findById(id);
@@ -100,18 +105,19 @@ export async function PATCH(
     // Handle replacement file upload
     if (uploadedFile && uploadedFile.size > 0) {
       const ext = path.extname(uploadedFile.name || 'material.pdf').toLowerCase() || '.pdf';
-      const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'materials');
-      await fs.mkdir(uploadDir, { recursive: true });
-
       const cleanBase = (uploadedFile.name || 'material')
         .replace(ext, '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '');
       const filename = `aral_mat_${cleanBase || 'doc'}_${Date.now()}${ext}`;
-      const filePath = path.join(uploadDir, filename);
       const buffer = Buffer.from(await uploadedFile.arrayBuffer());
-      await fs.writeFile(filePath, buffer);
+      const saved = await saveUploadedFileWithFallback({
+        subDir: 'materials',
+        filename,
+        buffer,
+        contentType: uploadedFile.type,
+      });
 
       // Clean up old file if it existed in public/uploads/materials
       const oldFileUrl = material.fileUrl;
@@ -128,7 +134,7 @@ export async function PATCH(
         }
       }
 
-      material.fileUrl = `/uploads/materials/${filename}`;
+      material.fileUrl = saved.url;
     } else if (fileUrl !== undefined && String(fileUrl).trim()) {
       material.fileUrl = String(fileUrl).trim();
     }
@@ -184,6 +190,7 @@ export async function PATCH(
     });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);
+    if (error instanceof UploadStorageError) return fail(error.message, error.status);
     console.error('Update Learning Material API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
@@ -201,7 +208,7 @@ export async function DELETE(
     const coordinator = await requireAuth(req, ['coordinator', 'principal']);
     const { id } = await params;
 
-    if (!id) return fail('Material ID is required', 400);
+    if (!isValidObjectId(id)) return fail('Invalid material ID', 400);
 
     await connectDB();
     const material = await LearningMaterial.findById(id);

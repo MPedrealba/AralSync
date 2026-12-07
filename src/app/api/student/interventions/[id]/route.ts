@@ -4,6 +4,7 @@ import { ok, fail } from '@/lib/api';
 import connectDB from '../../../../../../database/db';
 import Intervention from '../../../../../../models/Intervention';
 import { logAudit } from '@/lib/audit';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 /**
  * PATCH /api/student/interventions/[id]
@@ -18,6 +19,9 @@ export async function PATCH(
     const { id: userId } = await requireAuth(req, ['student']);
 
     const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return fail('Invalid intervention ID', 400);
+    }
     const body = await req.json();
     const { status } = body || {};
 

@@ -442,24 +442,49 @@ function OMRSheetViewerDialog({
                     </p>
                   ) : (
                     <div className="grid grid-cols-5 gap-1.5 font-mono text-xs">
-                      {detected.map((ans, idx) => (
-                        <div
-                          key={idx}
-                          className="flex flex-col items-center justify-center rounded-lg border border-gray-200 bg-gray-50 p-1.5"
-                          title={`Question ${idx + 1}: Detected ${ans || "Blank"}`}
-                        >
-                          <span className="text-[10px] text-gray-400">
-                            Q{idx + 1}
-                          </span>
-                          <span
-                            className={`font-bold ${
-                              ans ? "text-blue-600" : "text-gray-300"
-                            }`}
+                      {detected.map((ans, idx) => {
+                        const keyAns = assessment.answerKeyAnswers?.[idx];
+                        const hasKey = Boolean(keyAns && String(keyAns).trim());
+                        const isMatch = hasKey && ans && String(ans).toUpperCase() === String(keyAns).toUpperCase();
+                        const boxClass = hasKey
+                          ? isMatch
+                            ? "border-emerald-200 bg-emerald-50"
+                            : "border-rose-200 bg-rose-50"
+                          : "border-gray-200 bg-gray-50";
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex flex-col items-center justify-center rounded-lg border p-1.5 ${boxClass}`}
+                            title={
+                              hasKey
+                                ? `Q${idx + 1}: Student ${ans || "Blank"} · Key ${keyAns}`
+                                : `Question ${idx + 1}: Detected ${ans || "Blank"}`
+                            }
                           >
-                            {ans || "—"}
-                          </span>
-                        </div>
-                      ))}
+                            <span className="text-[10px] text-gray-500">
+                              Q{idx + 1}
+                            </span>
+                            <span
+                              className={`font-bold ${
+                                hasKey
+                                  ? isMatch
+                                    ? "text-emerald-700"
+                                    : "text-rose-700"
+                                  : ans
+                                  ? "text-blue-600"
+                                  : "text-gray-300"
+                              }`}
+                            >
+                              {ans || "—"}
+                            </span>
+                            {hasKey && !isMatch && (
+                              <span className="text-[9px] font-semibold text-gray-500">
+                                Key: {keyAns}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

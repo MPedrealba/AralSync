@@ -3,6 +3,7 @@ import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { ok } from '@/lib/api';
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || 'http://localhost:8000';
+export const maxDuration = 60;
 
 interface NameCropItem {
   sheetIndex: number;

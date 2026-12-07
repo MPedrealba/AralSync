@@ -68,24 +68,21 @@ async function computeMetricsForSubject(
     ...subjectQuery,
   }).sort({ date: -1, createdAt: -1 });
 
-  // 2. Fetch approved comprehension assessments (from COMPREHENSION or OMR Reading exams)
+  // 2. Fetch approved Stage 2 COMPREHENSION assessments separately from OMR
   const approvedComp = await Assessment.findOne({
     studentId: sid,
+    type: 'COMPREHENSION',
     status: 'approved',
-    $or: [
-      { type: 'COMPREHENSION', ...subjectQuery },
-      { type: 'OMR', ...subjectQuery },
-    ],
+    ...subjectQuery,
   }).sort({ date: -1, createdAt: -1 });
 
-  // 3. Check for any pending reading assessments
+  // 3. Check for any pending Stage 2 reading assessments
   const pendingCount = await Assessment.countDocuments({
     studentId: sid,
     status: 'pending',
     $or: [
       { type: 'READING_FLUENCY', ...subjectQuery },
       { type: 'COMPREHENSION', ...subjectQuery },
-      { type: 'OMR', ...subjectQuery },
     ],
   });
 
@@ -122,23 +119,52 @@ async function computeMetricsForSubject(
   let compDate: Date | undefined;
   let compId: Types.ObjectId | undefined;
 
-  if (approvedComp) {
-    compScore = approvedComp.score;
-    compLevel = compScore != null ? comprehensionLevel(compScore) : undefined;
-    compDate = approvedComp.date || (approvedComp as any).createdAt;
-    compId = approvedComp._id as Types.ObjectId;
-  } else if (
-    approvedFluency &&
-    (approvedFluency.comprehensionScore != null || (approvedFluency as any).comprehension?.score != null)
-  ) {
-    const embeddedScore = approvedFluency.comprehensionScore ?? (approvedFluency as any).comprehension?.score;
-    if (embeddedScore != null && !Number.isNaN(Number(embeddedScore))) {
-      const numScore = Number(embeddedScore);
-      compScore = numScore;
-      compLevel = comprehensionLevel(numScore);
-      compDate = approvedFluency.date || (approvedFluency as any).createdAt;
-      compId = approvedFluency._id as Types.ObjectId;
+  const standaloneCompScore =
+    approvedComp && approvedComp.score != null && !Number.isNaN(Number(approvedComp.score))
+      ? Number(approvedComp.score)
+      : undefined;
+  const standaloneCompDate = approvedComp
+    ? approvedComp.date || (approvedComp as { createdAt?: Date }).createdAt
+    : undefined;
+
+  const rawEmbeddedScore = approvedFluency
+    ? approvedFluency.comprehensionScore ??
+      (approvedFluency as { comprehension?: { score?: unknown } }).comprehension?.score
+    : undefined;
+  const embeddedCompScore =
+    rawEmbeddedScore != null && !Number.isNaN(Number(rawEmbeddedScore))
+      ? Number(rawEmbeddedScore)
+      : undefined;
+  const embeddedCompDate = approvedFluency
+    ? approvedFluency.date || (approvedFluency as { createdAt?: Date }).createdAt
+    : undefined;
+
+  // Prefer whichever Stage 2 comprehension result (standalone COMPREHENSION or embedded READING_FLUENCY) is most recent;
+  // general Reading OMR quizzes/pre-tests never overwrite Stage 2 comprehension.
+  if (standaloneCompScore != null && embeddedCompScore != null) {
+    const standaloneTime = standaloneCompDate ? new Date(standaloneCompDate).getTime() : 0;
+    const embeddedTime = embeddedCompDate ? new Date(embeddedCompDate).getTime() : 0;
+    if (standaloneTime >= embeddedTime) {
+      compScore = standaloneCompScore;
+      compDate = standaloneCompDate;
+      compId = approvedComp!._id as Types.ObjectId;
+    } else {
+      compScore = embeddedCompScore;
+      compDate = embeddedCompDate;
+      compId = approvedFluency!._id as Types.ObjectId;
     }
+  } else if (standaloneCompScore != null) {
+    compScore = standaloneCompScore;
+    compDate = standaloneCompDate;
+    compId = approvedComp!._id as Types.ObjectId;
+  } else if (embeddedCompScore != null) {
+    compScore = embeddedCompScore;
+    compDate = embeddedCompDate;
+    compId = approvedFluency!._id as Types.ObjectId;
+  }
+
+  if (compScore != null) {
+    compLevel = comprehensionLevel(compScore);
   }
 
   let finalReadingLevel = 'Not Assessed';

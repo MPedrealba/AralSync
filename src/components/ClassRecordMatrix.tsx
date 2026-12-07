@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   FileSpreadsheet,
   Download,
@@ -91,11 +92,13 @@ export default function ClassRecordMatrix({
   initialSubject = "Reading",
   userRole = "teacher",
 }: Props) {
+  const router = useRouter();
   const [gradeLevel, setGradeLevel] = useState(initialGrade);
   const [section, setSection] = useState(initialSection);
   const [isCustomSection, setIsCustomSection] = useState(false);
   const [customSectionText, setCustomSectionText] = useState("");
-  const [subject, setSubject] = useState(initialSubject);
+  const [subjectOverride, setSubjectOverride] = useState<string | null>(null);
+  const subject = subjectOverride ?? initialSubject;
   const [search, setSearch] = useState("");
 
   // Dynamic cohorts loaded directly from database
@@ -128,6 +131,24 @@ export default function ClassRecordMatrix({
   const isSaveDisabled = savingGrade || isScoreEmpty || isScoreOutOfRange;
 
   const effectiveSection = (isCustomSection ? customSectionText : section).trim();
+
+  // Navigate to comprehensive student growth & diagnostic profile
+  const handleLearnerClick = (row: StudentMatrixRow) => {
+    if (userRole === "principal") return;
+    const targetId = row.learnerRecordId || row.studentId;
+    if (!targetId) return;
+    const params = new URLSearchParams({
+      from: "matrix",
+      grade: gradeLevel,
+      subject,
+    });
+    if (effectiveSection) params.set("section", effectiveSection);
+    const basePath =
+      userRole === "coordinator"
+        ? `/coordinator/learners/${targetId}`
+        : `/dashboard/learners/${targetId}`;
+    router.push(`${basePath}?${params.toString()}`);
+  };
 
   // Fetch real cohorts from database on mount
   useEffect(() => {
@@ -436,7 +457,7 @@ export default function ClassRecordMatrix({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Comprehensive spreadsheet view tracking Phil-IRI baseline diagnostics, remedial assignments, and inline grading.
+              Comprehensive spreadsheet view tracking Phil-IRI baseline diagnostics, remedial assignments, and inline grading. Click any learner name to view full growth &amp; strengths/weaknesses analysis.
             </p>
           </div>
 
@@ -561,7 +582,7 @@ export default function ClassRecordMatrix({
             <div className="relative">
               <select
                 value={subject}
-                onChange={(e) => setSubject(e.target.value)}
+                onChange={(e) => setSubjectOverride(e.target.value)}
                 className="h-9.5 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-8 text-xs font-medium text-slate-800 outline-none focus:border-red-800 focus:ring-2 focus:ring-red-800/10 cursor-pointer"
               >
                 <option value="Reading">Reading Remediation</option>
@@ -750,8 +771,27 @@ export default function ClassRecordMatrix({
 
                       {/* Name */}
                       <td className="px-4 py-3 sticky left-12 z-10 bg-white min-w-[190px]">
-                        <p className="font-bold text-slate-900 truncate">{row.name}</p>
-                        <span className="text-[10px] text-slate-400">{row.readingLevel || "Pending"}</span>
+                        {userRole === "principal" ? (
+                          <>
+                            <p className="font-bold text-slate-900 truncate">{row.name}</p>
+                            <span className="text-[10px] text-slate-400">{row.readingLevel || "Pending"}</span>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleLearnerClick(row)}
+                            className="group w-full text-left cursor-pointer rounded-lg px-1.5 py-0.5 -mx-1.5 -my-0.5 hover:bg-red-50/70 transition-colors"
+                            title="Click to view overall growth, strengths, and weaknesses"
+                          >
+                            <p className="font-bold text-slate-900 group-hover:text-red-800 truncate flex items-center justify-between gap-1.5">
+                              <span className="truncate">{row.name}</span>
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-red-700 transition-colors" />
+                            </p>
+                            <span className="block text-[10px] text-slate-400 group-hover:text-red-700/80">
+                              {row.readingLevel || "Pending"} &middot; View growth
+                            </span>
+                          </button>
+                        )}
                       </td>
 
                       {/* Student Number */}
@@ -790,7 +830,18 @@ export default function ClassRecordMatrix({
 
                       {/* Growth Delta */}
                       <td className={`px-3 py-3 text-center font-mono text-xs ${growthColor} bg-rose-50/10`}>
-                        {growthText}
+                        {userRole === "principal" ? (
+                          growthText
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleLearnerClick(row)}
+                            className="inline-flex items-center justify-center rounded-md px-2 py-0.5 hover:bg-rose-100/70 transition-colors cursor-pointer"
+                            title="Inspect detailed student growth & diagnostic profile"
+                          >
+                            {growthText}
+                          </button>
+                        )}
                       </td>
 
                       {/* Dynamic ARAL Interventions Activity Cells */}

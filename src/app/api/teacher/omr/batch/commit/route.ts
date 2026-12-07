@@ -15,6 +15,7 @@ import {
   upsertOmrAssessment,
   formatOmrRouteError,
 } from '@/lib/omrServerHelpers';
+import { computeAnswerKeyDiagnostics } from '@/lib/studentGrowthAnalytics';
 
 interface BatchAssessmentItem {
   studentId: string;
@@ -128,9 +129,18 @@ export async function POST(req: NextRequest) {
 
       // Compute written item scores
       let writtenAwarded = 0;
+      const writtenItemResults: Array<{ index: number; prompt: string; score: number; max: number }> = [];
       if (item.writtenScores && typeof item.writtenScores === 'object') {
-        Object.values(item.writtenScores).forEach((sc) => {
-          if (typeof sc === 'number') writtenAwarded += sc;
+        writtenItems.forEach((wi) => {
+          const raw = (item.writtenScores as any)[wi.index];
+          const val = typeof raw === 'number' ? Math.max(0, Math.min(wi.max || 1, raw)) : 0;
+          writtenAwarded += val;
+          writtenItemResults.push({
+            index: wi.index,
+            prompt: wi.prompt || `Item ${wi.index + 1}`,
+            score: val,
+            max: wi.max || 1,
+          });
         });
       }
 
@@ -139,6 +149,13 @@ export async function POST(req: NextRequest) {
       const percentage = item.score ?? (totalItems > 0 ? Math.round((scoredItems / totalItems) * 100) : 0);
       const gradingStatus = writtenItems.length > 0 && writtenAwarded === 0 ? 'partial' : 'complete';
       const status = gradingStatus === 'complete' ? 'approved' : 'pending';
+      const batchDiag = keyDoc
+        ? computeAnswerKeyDiagnostics(keyDoc, item.verifiedAnswers || [], {
+            fallbackSubject: subject,
+            fallbackCompetency: competency,
+            writtenItemResults: writtenItemResults.length > 0 ? writtenItemResults : undefined,
+          })
+        : { subskills: [] };
 
       const assessmentDoc = await upsertOmrAssessment({
         studentId: actualStudentId,
@@ -151,6 +168,7 @@ export async function POST(req: NextRequest) {
         mcTotal: totalItems - writtenItems.length,
         writtenMax,
         writtenScore: writtenAwarded,
+        writtenItemResults,
         gradingStatus,
         status,
         competency,
@@ -162,6 +180,15 @@ export async function POST(req: NextRequest) {
         omrSheetUrl: item.omrSheetUrl || null,
         omrOriginalFilename: item.omrOriginalFilename || 'batch-sheet.png',
         detectedAnswers: item.verifiedAnswers || [],
+        studentAnswers: item.verifiedAnswers || [],
+        subskills: batchDiag.subskills.map((s) => ({
+          name: s.name,
+          category: s.category,
+          status: s.status,
+          score: s.score,
+          correct: s.correct,
+          total: s.total,
+        })),
         notes: item.notes || undefined,
         date: new Date(),
       });

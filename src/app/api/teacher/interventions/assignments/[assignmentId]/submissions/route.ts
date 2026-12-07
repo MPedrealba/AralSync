@@ -5,6 +5,7 @@ import connectDB from '../../../../../../../../database/db';
 import Intervention from '../../../../../../../../models/Intervention';
 import LearnerRecord from '../../../../../../../../models/LearnerRecord';
 import User from '../../../../../../../../models/User';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 /**
  * GET /api/teacher/interventions/assignments/[assignmentId]/submissions
@@ -27,6 +28,9 @@ export async function GET(
     let query: Record<string, any> = {};
     if (assignmentId.startsWith('legacy_')) {
       const docId = assignmentId.replace('legacy_', '');
+      if (!isValidObjectId(docId)) {
+        return fail('Invalid legacy assignment ID', 400);
+      }
       query = { _id: docId };
     } else {
       query = { assignmentId };

@@ -7,6 +7,8 @@ import LearnerRecord from '../../../../../../../models/LearnerRecord';
 import { logAudit } from '@/lib/audit';
 import { syncLearnerPhilIriMetrics, calculateRiskLevelFromScore } from '@/lib/philIriSync';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rateLimit';
+import { computeAnswerKeyDiagnostics } from '@/lib/studentGrowthAnalytics';
+import { isValidObjectId } from '@/lib/safeFileUpload';
 
 function computeMastery(pct: number): string {
   if (pct >= 90) return 'Proficient';
@@ -33,9 +35,9 @@ export async function POST(
     await connectDB();
 
     const { id } = await params;
-    if (!id) {
+    if (!isValidObjectId(id)) {
       return NextResponse.json(
-        { success: false, error: 'Exam ID is required.' },
+        { success: false, error: 'Invalid exam ID.' },
         { status: 400 }
       );
     }
@@ -110,6 +112,10 @@ export async function POST(
     const percentage = totalItems > 0 ? Math.round((mcCorrect / totalItems) * 100) : 0;
     const finalMastery = computeMastery(percentage);
     const calculatedRisk = calculateRiskLevelFromScore(percentage);
+    const cbtDiag = computeAnswerKeyDiagnostics(key, studentAnswers, {
+      fallbackSubject: key.subject || 'General',
+      fallbackCompetency: key.topic || key.topics?.[0] || 'General Assessment',
+    });
 
     // 6. Create unified Assessment document (deliveryMode: 'online')
     const assessment = new Assessment({
@@ -133,6 +139,14 @@ export async function POST(
       assessmentCategory: key.assessmentType || 'quiz',
       detectedAnswers: studentAnswers,
       studentAnswers,
+      subskills: cbtDiag.subskills.map((s) => ({
+        name: s.name,
+        category: s.category,
+        status: s.status,
+        score: s.score,
+        correct: s.correct,
+        total: s.total,
+      })),
       timeSpentSec,
       date: new Date(),
     });

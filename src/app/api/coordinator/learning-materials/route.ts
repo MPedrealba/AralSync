@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
-import fs from 'fs/promises';
 import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { ok, fail } from '@/lib/api';
 import connectDB from '../../../../../database/db';
@@ -8,6 +7,7 @@ import LearningMaterial from '../../../../../models/LearningMaterial';
 import { logAudit } from '@/lib/audit';
 import { ensureDefaultLearningMaterials } from '@/lib/learningMaterialsSeed';
 import { syncDynamicRecommendations } from '@/lib/dynamicRecommendations';
+import { saveUploadedFileWithFallback, UploadStorageError } from '@/lib/safeFileUpload';
 
 /**
  * POST /api/coordinator/learning-materials
@@ -79,20 +79,20 @@ export async function POST(req: NextRequest) {
       const file = formData.get('file') as File | null;
       if (file && file.size > 0) {
         const ext = path.extname(file.name || 'material.pdf').toLowerCase() || '.pdf';
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'materials');
-        await fs.mkdir(uploadDir, { recursive: true });
-
         const cleanBase = (file.name || 'material')
           .replace(ext, '')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '_')
           .replace(/^_+|_+$/g, '');
         const filename = `aral_mat_${cleanBase || 'doc'}_${Date.now()}${ext}`;
-        const filePath = path.join(uploadDir, filename);
         const buffer = Buffer.from(await file.arrayBuffer());
-        await fs.writeFile(filePath, buffer);
-
-        fileUrl = `/uploads/materials/${filename}`;
+        const saved = await saveUploadedFileWithFallback({
+          subDir: 'materials',
+          filename,
+          buffer,
+          contentType: file.type,
+        });
+        fileUrl = saved.url;
       } else if (explicitFileUrl) {
         fileUrl = explicitFileUrl;
       }
@@ -164,6 +164,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);
+    if (error instanceof UploadStorageError) return fail(error.message, error.status);
     console.error('Create Learning Material API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }

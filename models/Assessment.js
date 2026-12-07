@@ -71,6 +71,20 @@ const AssessmentSchema = new mongoose.Schema({
   gstStage: { type: Number, enum: [1, 2], default: null },
   topics: { type: [String], default: [] },
   writtenItems: { type: [{ index: Number, prompt: String, max: Number }], default: [] },
+  writtenItemResults: {
+    type: [
+      {
+        index: Number,
+        prompt: String,
+        score: Number,
+        max: Number,
+        matchType: String,
+        conceptBadge: String,
+        teacherRemediationNote: String,
+      },
+    ],
+    default: [],
+  },
   // ── OMR Scanned Sheet Image & Detected Answers ──
   omrSheetUrl: { type: String, default: null },
   omrOriginalFilename: { type: String, default: null },
@@ -78,8 +92,11 @@ const AssessmentSchema = new mongoose.Schema({
   subskills: [
     {
       name: { type: String },
+      category: { type: String },
       status: { type: String },
       score: { type: Number },
+      correct: { type: Number },
+      total: { type: Number },
     },
   ],
   // ── Delivery Mode & Online CBT Answers ──

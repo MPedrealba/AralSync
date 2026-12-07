@@ -4,6 +4,7 @@ import AnswerKey from "../../../../../../models/AnswerKey";
 import Assessment from "../../../../../../models/Assessment";
 import CustomExam from "../../../../../../models/CustomExam";
 import { requireAuth, authErrorResponse } from "@/lib/auth";
+import { isValidObjectId } from "@/lib/safeFileUpload";
 
 /**
  * DELETE /api/teacher/answer-keys/:id?force=true
@@ -25,9 +26,9 @@ export async function DELETE(
     await connectDB();
 
     const { id } = await params;
-    if (!id) {
+    if (!isValidObjectId(id)) {
       return NextResponse.json(
-        { success: false, error: "Answer key id is required." },
+        { success: false, error: "Invalid answer key id." },
         { status: 400 }
       );
     }
@@ -99,9 +100,9 @@ export async function PATCH(
     await connectDB();
 
     const { id } = await params;
-    if (!id) {
+    if (!isValidObjectId(id)) {
       return NextResponse.json(
-        { success: false, error: "Answer key id is required." },
+        { success: false, error: "Invalid answer key id." },
         { status: 400 }
       );
     }
@@ -182,9 +183,9 @@ export async function GET(
     await connectDB();
 
     const { id } = await params;
-    if (!id) {
+    if (!isValidObjectId(id)) {
       return NextResponse.json(
-        { success: false, error: "Answer key id is required." },
+        { success: false, error: "Invalid answer key id." },
         { status: 400 }
       );
     }

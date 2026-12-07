@@ -6,6 +6,7 @@ import LearningMaterial from '../../../../../../models/LearningMaterial';
 import AnswerKey from '../../../../../../models/AnswerKey';
 import User from '../../../../../../models/User';
 import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
+export const maxDuration = 60;
 import { resolveMaterialFilePath } from '@/lib/materialPath';
 import {
   QuestionnaireSection,

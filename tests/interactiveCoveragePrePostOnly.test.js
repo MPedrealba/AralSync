@@ -129,8 +129,12 @@ describe('Pre-Test & Post-Test Only Scopes with Dynamic Material Scanning & Inte
     });
 
     test('slices questions and passages strictly for selectedIndices from database cache', () => {
-      assert.ok(readGenRouteContent.includes('for (const sIdx of selectedIndices)'), 'Must iterate through selectedIndices');
-      assert.ok(readGenRouteContent.includes('existingQuestions.slice(sIdx * 10, (sIdx + 1) * 10)'), 'Must slice 10 questions per selected selection');
+      assert.ok(readGenRouteContent.includes('selectedIndices.forEach((sIdx'), 'Must iterate through selectedIndices');
+      assert.ok(
+        readGenRouteContent.includes('selectQuestionsPerSelectionOrder') &&
+          readGenRouteContent.includes('perSelectionCount: 10'),
+        'Must match and slice 10 questions per selected selection cleanly'
+      );
     });
 
     test('builds continuous Roman numerals (I, II, ...) and item ranges (1–10, 11–20, ...) for selected subsets', () => {

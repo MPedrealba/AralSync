@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import PrincipalHeader from "@/components/PrincipalHeader";
 import { useSearch } from "@/components/SearchContext";
 import { Search, X, Loader2, AlertCircle, Eye, Phone, MapPin, UserRound, BookOpenText, ArrowUpRight } from "lucide-react";
@@ -427,6 +428,16 @@ export default function CoordinatorLearnerRecordsPage() {
                     No assessments recorded yet.
                   </p>
                 )}
+              </div>
+
+              <div className="flex justify-end border-t border-gray-100 pt-4">
+                <Link
+                  href={`/coordinator/learners/${selected.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-800 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-red-900 transition-colors"
+                >
+                  <span>Open Full Growth &amp; Diagnostic Profile</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             </div>
           </div>

@@ -11,6 +11,7 @@ import { requireAuth, authErrorResponse, AuthError } from '@/lib/auth';
 import { syncDynamicRecommendations } from '@/lib/dynamicRecommendations';
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || 'http://localhost:8000';
+export const maxDuration = 60;
 
 // In-memory cache for extracted worksheets: key = Q-EXTRACT-${materialId}-P${pageNumber}
 const memoryExtractionCache = new Map<string, any>();
